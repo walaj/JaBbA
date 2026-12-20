@@ -1979,7 +1979,7 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
 
     purity = as.numeric(purity)
     ploidy = as.numeric(ploidy)
-    if (!is.na(purity) & !is.na(ploidy) & length(purity)==1 & length(ploidy)==1) ## purity and ploidy are completely set
+    if (length(purity)==1 && length(ploidy)==1 && !is.na(purity) && !is.na(ploidy)) ## purity and ploidy are completely set
     {
         pp = data.table(purity = purity, ploidy = ploidy)
     } else {
