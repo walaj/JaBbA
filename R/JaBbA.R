@@ -2117,6 +2117,21 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
 
             ## xtYao Tuesday, Nov 26, 2019 04:43:57 PM: new sequenza expectation, we should freeze their code at this version
             seg.s1 = sequenza::segment.breaks(sites, breaks = sqz.seg, weighted.mean = FALSE)
+            ## sequenza:::b_allele_freq takes the tallest mode of density(c(Bf, Af)), but finds modes
+            ## with diff(sign(diff(y))) == -2, which misses a mode whose top is two equal grid points.
+            ## Af is 1 - Bf here, so the density of a balanced segment is symmetric about 0.5 and its
+            ## main mode is often exactly that; a minor bump is then returned as the segment's Bf.
+            ## Take the global maximum of the same density, over the same sites, instead.
+            sqz.pos = split(sites$position, as.character(sites$chromosome))
+            sqz.bf = split(sites$Bf, as.character(sites$chromosome))
+            seg.s1$Bf = vapply(seq_len(nrow(seg.s1)), function(i) {
+                chr = as.character(seg.s1$chromosome[i])
+                b = sqz.bf[[chr]][sqz.pos[[chr]] > seg.s1$start.pos[i] & sqz.pos[[chr]] <= seg.s1$end.pos[i]]
+                if (length(b) < 2) return(seg.s1$Bf[i])
+                dd = density(c(b, 1 - b), weights = rep(1 / (2 * length(b)), 2 * length(b)))
+                x = dd$x[which.max(dd$y)]
+                min(x, 1 - x)
+            }, numeric(1))
             ## twalradt Thursday, Apr 26, 2018 02:58:23 PM They wrote '10e6' in their documentation
             seg.filtered  = seg.s1[(seg.s1$end.pos - seg.s1$start.pos) > 1e6, ]
             ## get the genome wide mean of the normalized depth ratio:
