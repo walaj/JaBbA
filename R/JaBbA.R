@@ -39,7 +39,7 @@ seqlevels_to_ucsc = function(gr) {
 #' @param junctions rearrangement junctions  (i.e. breakpoint pairs with orientations). Supports BEDPE, BND VCF formats, Junction objects defined in gGnome, and GRangesList object. If providing GRangesList, the orientation must be "+" for a junction that fuses the side with larger coordinates and vice versa
 #' @param coverage high-density read coverage data of constant-width genomic bins. Supports BED, BigWig, delimited text formats, and GRanges object
 #'
-#' @param juncs.uf supplement junctions in the same format as \code{junctions}
+#' @param juncs.uf supplement junctions in the same format as \code{junctions}; from a svaba bps table every SV row is read, filtered calls included
 #' @param blacklist.junctions rearrangement junctions to be excluded from consideration
 #' @param whitelist.junctions rearrangement junctions to be forced to be incorporated
 #' @param geno logical whether the input junctions have GENO field in the metadata. If so, will match the name argument to the corresponding sample and make positive junctions tier 2, the others tier 3.
@@ -256,7 +256,9 @@ JaBbA = function(## Two required inputs
     ra.uf = NULL
     if (!is.null(juncs.uf) && file.exists(juncs.uf) && file.info(juncs.uf)$size > 0){
         jmessage("Loading supplementary junctions")
-        ra.uf = read.junctions(juncs.uf, geno=FALSE)
+        ## supplementary junctions are the unfiltered set: from a svaba bps table take every SV row,
+        ## not only PASS. They become tier 3, used only where they explain a loose end.
+        ra.uf = read.junctions(juncs.uf, geno=FALSE, pass.only = FALSE)
     }
 
     if (is.null(tfield)){
@@ -6481,8 +6483,11 @@ read.junctions = function(rafile,
                           seqlevels = NULL,
                           force.bnd = FALSE,
                           skip = NA,
-                          get.loose = FALSE) {
+                          get.loose = FALSE,
+                          pass.only = TRUE) {
+    ## pass.only: for svaba bps tables, FALSE also keeps the calls svaba filtered
     out = gGnome:::read.juncs(rafile,
+                              pass.only = pass.only,
                               flipstrand = flipstrand,
                               keep.features = keep.features,
                               seqlengths = seqlengths,
