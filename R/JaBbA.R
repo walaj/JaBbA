@@ -1580,9 +1580,9 @@ jabba_stub = function(junctions, # path to junction VCF file, dRanger txt file o
         values(jun)$col = ifelse(values(jun)$cn>0, 'red', alpha('gray', 0.2))
 
         if (is.null(jabd$agtrack)){
-            plotted = tryCatch(plot(c(td.cov, jabd$gtrack), links = jun), error = function(e) return(1))
+            plotted = tryCatch(plot(c(td.cov, jabd$gtrack), windows = .plot_windows(jabd$segstats, 'cn', 1), links = jun), error = function(e) return(1))
         } else {
-            plotted = tryCatch(plot(c(jabd$agtrack, td.cov, jabd$gtrack), links = jun), error = function(e) return(1))
+            plotted = tryCatch(plot(c(jabd$agtrack, td.cov, jabd$gtrack), windows = .plot_windows(jabd$segstats, 'cn', 1), links = jun), error = function(e) return(1))
         }
 
         if (!is.null(plotted)){
@@ -1604,15 +1604,15 @@ jabba_stub = function(junctions, # path to junction VCF file, dRanger txt file o
             pdf(gsub("png$", "pdf", jabba.simple.png.file), width = 20, height = 10)
 
         ## if (is.null(jabd.simple$agtrack))
-        ##     plot(c(td.cov, jabd.simple$gtrack), links = jun)
+        ##     plot(c(td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun)
         ## else
-        ##     plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), links = jun)
+        ##     plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun)
 
         if (is.null(jabd$agtrack)){
-            plotted = tryCatch(plot(c(td.cov, jabd.simple$gtrack), links = jun),
+            plotted = tryCatch(plot(c(td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun),
                                error = function(e) return(1))
         } else {
-            plotted = tryCatch(plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), links = jun),
+            plotted = tryCatch(plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun),
                                error = function(e) return(1))
         }
 
@@ -2235,8 +2235,33 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
         pdf(paste(out.file, '.inputdata.pdf', sep = ''), height = 10, width = 10)
     }
     plot(c(gTrack(gr.fix(sample(this.cov, pmin(length(this.cov), 5e4)), this.kag$segstats), y.field = field, col = alpha('black', 0.3)),
-           gTrack(this.kag$segstats, y.field = 'mean', angle = 0, col = 'gray10', border = alpha('black', 0.2))), links = this.kag$junctions, y1 = y1)
+           gTrack(this.kag$segstats, y.field = 'mean', angle = 0, col = 'gray10', border = alpha('black', 0.2))), windows = .plot_windows(this.kag$segstats, 'mean', 0.25 * median(this.kag$segstats$mean, na.rm = TRUE)), links = this.kag$junctions, y1 = y1)
     dev.off()
+}
+
+## windows for the summary plots: chromosomes 1-22 and X, plus Y when it carries signal (segments
+## with `field` >= `min.val` over more than 30% of it), in karyotype order. Unplaced and alt contigs
+## are left out: a reference with many of them squeezes the real chromosomes into half the plot.
+## Falls back to every contig when none has a standard name.
+#' @name .plot_windows
+#' @rdname internal
+.plot_windows = function(gr, field = 'cn', min.val = 1)
+{
+    sl = seqlengths(gr)
+    sl = sl[!is.na(sl)]
+    core = names(sl)[grepl('^(chr)?([0-9]+|X)$', names(sl))]
+    if (!length(core))
+        return(si2gr(seqinfo(gr)))
+    core = core[order(suppressWarnings(as.numeric(gsub('^chr|X$', '', core))), na.last = TRUE)]
+    y = names(sl)[grepl('^(chr)?Y$', names(sl))]
+    if (length(y))
+    {
+        v = values(gr)[[field]]
+        on.y = which(as.character(seqnames(gr)) == y[1] & as.character(strand(gr)) != '-' & !is.na(v) & v >= min.val)
+        if (length(on.y) && sum(as.numeric(width(gr)[on.y])) > 0.3 * sl[y[1]])
+            core = c(core, y[1])
+    }
+    GRanges(core, IRanges(1, sl[core]), seqlengths = sl)
 }
 
 ## diagnostic function used by karyograph_stub
