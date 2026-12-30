@@ -1582,9 +1582,9 @@ jabba_stub = function(junctions, # path to junction VCF file, dRanger txt file o
         values(jun)$col = ifelse(values(jun)$cn>0, 'red', alpha('gray', 0.2))
 
         if (is.null(jabd$agtrack)){
-            plotted = tryCatch(plot(c(td.cov, jabd$gtrack), windows = .plot_windows(jabd$segstats, 'cn', 1), links = jun), error = function(e) return(1))
+            plotted = tryCatch(plot(c(td.cov, jabd$gtrack), windows = .plot_windows(jabd$segstats, 'cn', 1, jun), links = jun), error = function(e) return(1))
         } else {
-            plotted = tryCatch(plot(c(jabd$agtrack, td.cov, jabd$gtrack), windows = .plot_windows(jabd$segstats, 'cn', 1), links = jun), error = function(e) return(1))
+            plotted = tryCatch(plot(c(jabd$agtrack, td.cov, jabd$gtrack), windows = .plot_windows(jabd$segstats, 'cn', 1, jun), links = jun), error = function(e) return(1))
         }
 
         if (!is.null(plotted)){
@@ -1606,15 +1606,15 @@ jabba_stub = function(junctions, # path to junction VCF file, dRanger txt file o
             pdf(gsub("png$", "pdf", jabba.simple.png.file), width = 20, height = 10)
 
         ## if (is.null(jabd.simple$agtrack))
-        ##     plot(c(td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun)
+        ##     plot(c(td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1, jun), links = jun)
         ## else
-        ##     plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun)
+        ##     plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1, jun), links = jun)
 
         if (is.null(jabd$agtrack)){
-            plotted = tryCatch(plot(c(td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun),
+            plotted = tryCatch(plot(c(td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1, jun), links = jun),
                                error = function(e) return(1))
         } else {
-            plotted = tryCatch(plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1), links = jun),
+            plotted = tryCatch(plot(c(jabd.simple$agtrack, td.cov, jabd.simple$gtrack), windows = .plot_windows(jabd.simple$segstats, 'cn', 1, jun), links = jun),
                                error = function(e) return(1))
         }
 
@@ -2239,7 +2239,7 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
     ## a diagnostic picture: a failure here must not stop the run
     tryCatch(plot(c(gTrack(gr.fix(sample(this.cov, pmin(length(this.cov), 5e4)), this.kag$segstats), y.field = field, col = alpha('black', 0.3)),
                     gTrack(this.kag$segstats, y.field = 'mean', angle = 0, col = 'gray10', border = alpha('black', 0.2))),
-                  windows = .plot_windows(this.kag$segstats, 'mean', 0.1 * median(this.kag$segstats$mean, na.rm = TRUE)), links = this.kag$junctions, y1 = y1),
+                  windows = .plot_windows(this.kag$segstats, 'mean', 0.1 * median(this.kag$segstats$mean, na.rm = TRUE), this.kag$junctions), links = this.kag$junctions, y1 = y1),
              error = function(e) jmessage('Could not draw the input data plot: ', conditionMessage(e)))
     dev.off()
 }
@@ -2248,12 +2248,16 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
 ## named contig (a viral genome, say) when it carries signal. Unplaced, alt and decoy contigs and the
 ## mitochondrion are left out: a reference with many of them squeezes the real chromosomes into
 ## half the plot. "Carries signal": segments with `field` >= `min.val` make up more than 30% of the
-## part of the contig that has a value at all. Measuring against the part with a value keeps Y for
-## a male sample whose unmappable Y segments have none; a female sample still drops it (HCC1954
-## has copy number >= 1 on 23% of Y). Contigs with signal that are left out are named in a message. Falls back to every contig when none has a standard name.
+## part of the contig that has a value at all; or a junction in `junctions` (those with cn > 0 when
+## they carry a cn) ends on it; or a segment of 1 Mb or more reaches the typical level of the
+## numbered chromosomes (their width-weighted median). The last two show a Y that is mostly lost
+## but rearranged or amplified in part. A stretch of Y kept at low copy with no junction stays
+## hidden: it cannot be told from a female sample, where reads from X land on Y (HCC1954 has copy
+## number 2 on 13.6 Mb of Yp, in a genome whose typical level is 4). Contigs with signal that are
+## left out are named in a message. Falls back to every contig when none has a standard name.
 #' @name .plot_windows
 #' @rdname internal
-.plot_windows = function(gr, field = 'cn', min.val = 1)
+.plot_windows = function(gr, field = 'cn', min.val = 1, junctions = NULL)
 {
     sl = seqlengths(gr)
     if (any(is.na(sl)) && length(gr))   ## no length in the seqinfo: use the furthest segment end
@@ -2272,11 +2276,21 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
     v = values(gr)[[field]]
     ok = as.character(strand(gr)) != '-' & !is.na(v)
     chr = as.character(seqnames(gr))
+    wd = as.numeric(width(gr))
+    on.core = ok & chr %in% core
+    typical = if (any(on.core)) { o = order(v[on.core]); (v[on.core][o])[which(cumsum(wd[on.core][o]) >= sum(wd[on.core]) / 2)[1]] } else Inf
+    jchr = character()
+    if (!is.null(junctions) && length(junctions))
+        jchr = tryCatch({
+            jcn = values(junctions)$cn
+            if (!is.null(jcn)) junctions = junctions[which(jcn > 0)]
+            unique(as.character(seqnames(unlist(junctions))))
+        }, error = function(e) character())
     signal = function(nm)
     {
         on = ok & chr == nm
-        w = sum(as.numeric(width(gr)[on & v >= min.val]))
-        w > 0 && w > 0.3 * sum(as.numeric(width(gr)[on]))
+        w = sum(wd[on & v >= min.val])
+        (w > 0 && w > 0.3 * sum(wd[on])) || nm %in% jchr || any(on & wd >= 1e6 & v >= typical & v >= min.val)
     }
     other = setdiff(names(sl), core)
     other = other[vapply(other, signal, logical(1))]
