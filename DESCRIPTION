@@ -17,7 +17,7 @@ Remotes:
   github::mskilab-org/gUtils,
   github::mskilab-org/gTrack,
   github::mskilab-org/gChain,
-  github::mskilab-org/gGnome,
+  github::walaj/gGnome@svaba-jabba,
   url::https://cran.r-project.org/src/contrib/Archive/sequenza/sequenza_3.0.0.tar.gz,
   url::https://bioconductor.org/packages/3.15/bioc/src/contrib/copynumber_1.36.0.tar.gz
 Depends:
@@ -25,7 +25,7 @@ Depends:
   GenomicRanges,
   gUtils,
   gTrack,
-  gGnome (>= 0.1),
+  gGnome (>= 0.1.2),
   igraph,
   Matrix,
   MatrixGenerics

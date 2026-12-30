@@ -2236,33 +2236,57 @@ karyograph_stub = function(seg.file, ## path to rds file of initial genome parti
     if (is.character(tryCatch(png(paste(out.file, '.inputdata.png', sep = ''), height = 1000, width = 1000), error = function(e) 'bla'))){
         pdf(paste(out.file, '.inputdata.pdf', sep = ''), height = 10, width = 10)
     }
-    plot(c(gTrack(gr.fix(sample(this.cov, pmin(length(this.cov), 5e4)), this.kag$segstats), y.field = field, col = alpha('black', 0.3)),
-           gTrack(this.kag$segstats, y.field = 'mean', angle = 0, col = 'gray10', border = alpha('black', 0.2))), windows = .plot_windows(this.kag$segstats, 'mean', 0.25 * median(this.kag$segstats$mean, na.rm = TRUE)), links = this.kag$junctions, y1 = y1)
+    ## a diagnostic picture: a failure here must not stop the run
+    tryCatch(plot(c(gTrack(gr.fix(sample(this.cov, pmin(length(this.cov), 5e4)), this.kag$segstats), y.field = field, col = alpha('black', 0.3)),
+                    gTrack(this.kag$segstats, y.field = 'mean', angle = 0, col = 'gray10', border = alpha('black', 0.2))),
+                  windows = .plot_windows(this.kag$segstats, 'mean', 0.1 * median(this.kag$segstats$mean, na.rm = TRUE)), links = this.kag$junctions, y1 = y1),
+             error = function(e) jmessage('Could not draw the input data plot: ', conditionMessage(e)))
     dev.off()
 }
 
-## windows for the summary plots: chromosomes 1-22 and X, plus Y when it carries signal (segments
-## with `field` >= `min.val` over more than 30% of it), in karyotype order. Unplaced and alt contigs
-## are left out: a reference with many of them squeezes the real chromosomes into half the plot.
-## Falls back to every contig when none has a standard name.
+## windows for the summary plots: chromosomes 1-22 and X in karyotype order, then Y and any other
+## named contig (a viral genome, say) when it carries signal. Unplaced, alt and decoy contigs and the
+## mitochondrion are left out: a reference with many of them squeezes the real chromosomes into
+## half the plot. "Carries signal": segments with `field` >= `min.val` make up more than 30% of the
+## part of the contig that has a value at all. Measuring against the part with a value keeps Y for
+## a male sample whose unmappable Y segments have none; a female sample still drops it (HCC1954
+## has copy number >= 1 on 23% of Y). Contigs with signal that are left out are named in a message. Falls back to every contig when none has a standard name.
 #' @name .plot_windows
 #' @rdname internal
 .plot_windows = function(gr, field = 'cn', min.val = 1)
 {
     sl = seqlengths(gr)
-    sl = sl[!is.na(sl)]
+    if (any(is.na(sl)) && length(gr))   ## no length in the seqinfo: use the furthest segment end
+    {
+        far = vapply(split(end(gr), as.character(seqnames(gr))), max, numeric(1))
+        fill = names(sl)[is.na(sl) & names(sl) %in% names(far)]
+        sl[fill] = far[fill]
+    }
+    sl = sl[!is.na(sl) & sl > 0]
+    if (!length(sl))
+        stop('no contig lengths to plot')
     core = names(sl)[grepl('^(chr)?([0-9]+|X)$', names(sl))]
     if (!length(core))
-        return(si2gr(seqinfo(gr)))
+        return(GRanges(names(sl), IRanges(1, sl), seqlengths = sl))
     core = core[order(suppressWarnings(as.numeric(gsub('^chr|X$', '', core))), na.last = TRUE)]
-    y = names(sl)[grepl('^(chr)?Y$', names(sl))]
-    if (length(y))
+    v = values(gr)[[field]]
+    ok = as.character(strand(gr)) != '-' & !is.na(v)
+    chr = as.character(seqnames(gr))
+    signal = function(nm)
     {
-        v = values(gr)[[field]]
-        on.y = which(as.character(seqnames(gr)) == y[1] & as.character(strand(gr)) != '-' & !is.na(v) & v >= min.val)
-        if (length(on.y) && sum(as.numeric(width(gr)[on.y])) > 0.3 * sl[y[1]])
-            core = c(core, y[1])
+        on = ok & chr == nm
+        w = sum(as.numeric(width(gr)[on & v >= min.val]))
+        w > 0 && w > 0.3 * sum(as.numeric(width(gr)[on]))
     }
+    other = setdiff(names(sl), core)
+    other = other[vapply(other, signal, logical(1))]
+    junk = grepl('_alt$|_random$|_fix$|_decoy$|^(chr)?Un|^GL[0-9]|^KI[0-9]|^JH[0-9]|^KN[0-9]|^KB[0-9]|^KQ[0-9]|^KV[0-9]|^KZ[0-9]|^HLA|^hs37d5$|^NC_|^(chr)?(M|MT)$', other)
+    if (any(junk))
+        message('Summary plots leave out ', sum(junk), ' unplaced, alt or mitochondrial contig(s) that carry signal: ',
+                paste(head(other[junk], 5), collapse = ', '), if (sum(junk) > 5) ', ...')
+    other = other[!junk]
+    other = c(other[grepl('^(chr)?Y$', other)], other[!grepl('^(chr)?Y$', other)])
+    core = c(core, other)
     GRanges(core, IRanges(1, sl[core]), seqlengths = sl)
 }
 
@@ -6425,7 +6449,9 @@ convex.basis = function(A, interval = 80, chunksize = 100, maxchunks = Inf,
 #' breakpointer = FALSE,
 #' seqlevels = NULL,
 #' force.bnd = FALSE,
-#' skip = NA)
+#' skip = NA,
+#' get.loose = FALSE,
+#' pass.only = TRUE)
 #'
 #' @param rafile path to the junctions file. See details for the compatible formats.
 #' @param keep.features \code{logical}, if TRUE preserve meta data from the input
@@ -6438,6 +6464,10 @@ convex.basis = function(A, interval = 80, chunksize = 100, maxchunks = Inf,
 #' @param seqlevels vector for renaming the chromosomes
 #' @param force.bnd if TRUE overwrite all junction "type" to "BND"
 #' @param skip \code{numeric} lines to skip
+#' @param get.loose not used; kept for compatibility
+#' @param pass.only \code{logical}, svaba breakpoint tables (bps.txt) only: if TRUE (default) keep
+#' only the rows svaba marked PASS; if FALSE also keep the rows it filtered, with the reason in
+#' the FILTER column. Ignored for VCF, BEDPE and RDS input.
 #'
 #' @details
 #' A junction is a unordered pair of strand-specific genomic locations (breakpoints). Within a given
@@ -6486,6 +6516,9 @@ read.junctions = function(rafile,
                           get.loose = FALSE,
                           pass.only = TRUE) {
     ## pass.only: for svaba bps tables, FALSE also keeps the calls svaba filtered
+    if (!'pass.only' %in% names(formals(gGnome:::read.juncs)))
+        stop('This JaBbA needs the walaj/gGnome branch svaba-jabba (version >= 0.1.2), which reads svaba ',
+             'breakpoint tables and their filtered rows. The installed gGnome is ', as.character(utils::packageVersion('gGnome')), '.')
     out = gGnome:::read.juncs(rafile,
                               pass.only = pass.only,
                               flipstrand = flipstrand,
